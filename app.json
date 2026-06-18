@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "scheme": "kairos",
+    "newArchEnabled": false,
+    "splash": {
+      "backgroundColor": "#0A0A0A",
+      "resizeMode": "contain"
+    },
+    "assetBundlePatterns": ["**/*"],
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}

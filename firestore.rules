@@ -1,0 +1,67 @@
+rules_version = '2';
+
+// ===============================================================
+// Kairos — Firestore Security Rules (PROTOTYPE)
+// ===============================================================
+//
+// These rules are a solid prototype: every path requires authentication and
+// access is scoped to the production owner (or an explicit collaborator).
+// Before opening the app to a broad audience, review and harden them — add
+// per-field validation/size limits and verify each query the app runs.
+//
+// Assumed data model
+// -------------------
+// users/{userId}
+//   - owned by the user identified by {userId}; contains PII (email) so it is
+//     readable/writable only by that user.
+//
+// productions/{productionId}
+//   - ownerId: string (uid of the creator, immutable in spirit)
+//   - collaborators: list<string> (optional; uids granted access — Studio tier)
+//
+// productions/{productionId}/{subcollection}/{docId}
+//   - subjects, schedule, shotlist, deliverables, checklist, notes
+//   - inherit access from the parent production.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- Helpers ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(data) {
+      return isSignedIn() && data.ownerId == request.auth.uid;
+    }
+
+    function isCollaborator(data) {
+      return isSignedIn()
+        && 'collaborators' in data
+        && data.collaborators is list
+        && request.auth.uid in data.collaborators;
+    }
+
+    function hasProductionAccess(productionId) {
+      let prod = get(/databases/$(database)/documents/productions/$(productionId)).data;
+      return isOwner(prod) || isCollaborator(prod);
+    }
+
+    // ---- Users — own data only ----
+    match /users/{userId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // ---- Productions — owner full access, collaborators read/write ----
+    match /productions/{productionId} {
+      allow read, update, delete: if isOwner(resource.data) || isCollaborator(resource.data);
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+
+      // All subcollections inherit production access.
+      match /{subcollection}/{documentId} {
+        allow read, write: if hasProductionAccess(productionId);
+      }
+    }
+  }
+}
